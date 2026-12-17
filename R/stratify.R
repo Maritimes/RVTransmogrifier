@@ -180,6 +180,11 @@ For example:
     df$WINGSPREAD_FT <- 41
   } 
   
+  df<- df %>%
+    dplyr::group_by(MISSION, SETNO, SPEC, STRAT, DIST, TYPE, GEAR, DEPTH, AREA_KM2, WINGSPREAD_FT) %>%
+    dplyr::summarise(TOTWGT=sum(TOTWGT), TOTNO=sum(TOTNO),.groups = "drop" ) %>%
+    ungroup()
+  
   df$TOTWGT_sqkm <- valPerSqKm(
     df$TOTWGT,
     towDist_NM = df$DIST,

@@ -90,10 +90,13 @@ Within the data, there are strata that may not neccessarily be appropriate for c
   }
   
   # get a few extra tables we'll need
-  get_data_tables('groundfish', cxn = cxn, data.dir = get_pesd_rvt_dir(), tables = c("GSCONVERSIONS", "GSSPEC2","GSCONVERSIONS_RAW"), force.extract = F)
+  get_data_tables('groundfish', cxn = cxn, data.dir = get_pesd_rvt_dir(), tables = c("GSCONVERSIONS", "GSSPEC2"), force.extract = F)
   
   GSCONVERSIONS<-subset(GSCONVERSIONS, SEASON %in% season)
-  GSCONVERSIONS_RAW<-subset(GSCONVERSIONS_RAW, SEASON %in% season)
+  
+  Backup_Conversions<-Backup_Conversions
+  
+  Backup_Conversions<-subset(Backup_Conversions, SEASON %in% season)
   # retain data for SPECs that have conversion factors based on FLENs for the TEL/VEN to CAR/CAB and the NED/TEM to TEL/VEN
   GSCAT_SPEC_LIST_TELVEN <- subset(GSCONVERSIONS, !CF_VALUE == 1 & CF_METRIC == "ABUNDANCE" & FROM_VESSEL == "TEL_VEN")
   GSCAT_SPEC_LIST_NEDTEM <- subset(GSCONVERSIONS, !CF_VALUE == 1 & CF_METRIC == "ABUNDANCE" & FROM_VESSEL == "NED_TEM")
@@ -352,24 +355,14 @@ Within the data, there are strata that may not neccessarily be appropriate for c
     #necessary to use supplemental conversion factors for biomass from overall 
     #catch weights to maintain an in-tact time series. 
     
-    Backup_Biomass_Conversions<- GSCONVERSIONS_RAW |>
-      filter(CF_METRIC=="BIOMASS") |>
-      select(-c(CI_UPPER,CI_LOWER,ASSEMBLAGE_ID))
+    Backup_Biomass_Conversions<- Backup_Conversions |>
+      select(-c(CI_UPPER,CI_LOWER))
     
+    Backup_Abundance_Conversions<- Backup_Biomass_Conversions[Backup_Biomass_Conversions$SPEC %in% GSCONVERSIONS$SPEC[!is.na(GSCONVERSIONS$FLEN)] & Backup_Biomass_Conversions$CF_METRIC=="ABUNDANCE", ]
     
-    #This is all dummy data and can be deleted once we get the tables updated but I 
-    #left it here in case you wanted to test some #########################
-    Tester<-head(Backup_Biomass_Conversions,4)
-    new_vals<-c(2550, 2513, 2511, 14)
+    Backup_Biomass_Conversions<- Backup_Biomass_Conversions[Backup_Biomass_Conversions$CF_METRIC=="BIOMASS", ]
     
-    Tester$SPEC[1:4] <- new_vals
-    TesterA<-Tester  
-    TesterA$CF_METRIC<-"ABUNDANCE"
-    Backup_Biomass_Conversions<-rbind(Backup_Biomass_Conversions,Tester,TesterA)
-    ##################################################################################################
-    
-    Backup_Biomass_Conversions<- Backup_Biomass_Conversions[Backup_Biomass_Conversions$SPEC %in% GSCONVERSIONS$SPEC[GSCONVERSIONS$CF_MODEL_TYPE=="LDM"], ]
-    GSCONVERSIONS<-rbind(GSCONVERSIONS,Backup_Biomass_Conversions)
+    GSCONVERSIONS<-rbind(GSCONVERSIONS,Backup_Abundance_Conversions,Backup_Biomass_Conversions)
   
   #round value or we get duplicate conv factors for the same sp and joins start adding rows
   GSCONVERSIONS[!is.na(GSCONVERSIONS$CF_VALUE),"CF_VALUE"]<- round(GSCONVERSIONS[!is.na(GSCONVERSIONS$CF_VALUE),"CF_VALUE"],8)
@@ -1275,7 +1268,16 @@ the preferred CF will result in 0, while the other has a non-zero value."
   
   newDet<- newDet %>%
     mutate(CLEN=CLEN/SAMPTOT_Ratio,
-           FWT=FWT/SAMPTOT_Ratio)
+           FWT=ifelse(!CF_USED=="None",FWT/SAMPTOT_Ratio,FWT))
+  
+  #Russian hats are a problem for applying conversin factors in bulk in the gsdet database so this handles them after
+  if(VesselUnits=="CAR_CAB") {
+    newDet$CLEN<-ifelse(newDet$SPEC %in% c(8601) & !newDet$FROM_VESSEL %in% c("CAR_CAB"),newDet$CLEN/2.063095,newDet$CLEN)
+  }
+  
+  if(!VesselUnits=="CAR_CAB") {
+    newDet$CLEN<-ifelse(newDet$SPEC %in% c(8601) & newDet$FROM_VESSEL %in% c("CAR_CAB"),newDet$CLEN*2.063095,newDet$CLEN)
+  }
   
   tblList$GSDET_CONV <-  newDet
   tblList$GSCAT_CONV <- newCat
